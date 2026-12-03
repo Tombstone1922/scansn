@@ -21,7 +21,7 @@ class CatalogJsonTest {
         val totalModels = listOf(phone, tablet, components).sumOf { array ->
             (0 until array.length()).sumOf { array.getJSONObject(it).getJSONArray("models").length() }
         }
-        assertEquals(2_498, totalModels)
+        assertEquals(2_499, totalModels)
     }
 
     @Test
