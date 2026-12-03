@@ -282,7 +282,11 @@ class DeviceInfoRepository(private val dao: DeviceInfoDao) {
     companion object {
         fun normalizeTac(input: String): String? {
             val digits = input.filter(Char::isDigit)
-            return when (digits.length) {\n                8 -> digits\n                15 -> digits.take(8)\n                else -> null\n            }
+            return when (digits.length) {
+                8 -> digits
+                15 -> digits.take(8)
+                else -> null
+            }
         }
         private fun key(brand: String, model: String) = "${brand.trim().lowercase()}|${model.trim().lowercase()}"
     }
