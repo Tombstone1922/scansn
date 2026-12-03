@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Тег релиза, например v1.2.1"
+        description: "Тег релиза, например v1.3.1"
         required: true
         type: string
-        default: "v1.2.1"
+        default: "v1.3.1"
 
 permissions:
   contents: write
@@ -57,6 +57,35 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
 
+      - name: Verify OTA signing certificate matches previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          PREVIOUS_DIR="$RUNNER_TEMP/previous-release"
+          mkdir -p "$PREVIOUS_DIR"
+          gh release download --repo "$REPOSITORY" --pattern "*.apk" --dir "$PREVIOUS_DIR"
+          PREVIOUS_APK="$(find "$PREVIOUS_DIR" -maxdepth 1 -type f -name "*.apk" -print -quit)"
+          if [ -z "$PREVIOUS_APK" ]; then
+            echo "No APK found in the latest published release" >&2
+            exit 1
+          fi
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          CURRENT_APK="app/build/outputs/apk/release/app-release.apk"
+          PREVIOUS_CERT="$("$APKSIGNER" verify --print-certs "$PREVIOUS_APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          CURRENT_CERT="$("$APKSIGNER" verify --print-certs "$CURRENT_APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          if [ -z "$PREVIOUS_CERT" ] || [ -z "$CURRENT_CERT" ]; then
+            echo "Could not read signing certificate digests" >&2
+            exit 1
+          fi
+          echo "Previous signing certificate SHA-256: $PREVIOUS_CERT"
+          echo "Current signing certificate SHA-256:  $CURRENT_CERT"
+          if [ "$PREVIOUS_CERT" != "$CURRENT_CERT" ]; then
+            echo "Signing certificate changed; OTA update would require reinstall. Release stopped." >&2
+            exit 1
+          fi
+          echo "Signing certificate matches; in-place OTA update is allowed."
+
       - name: Prepare release artifacts and OTA manifest
         id: version
         env:
@@ -74,7 +103,7 @@ jobs:
             TAG_NAME="$REF_NAME"
           fi
           if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tag must look like v1.2.1" >&2
+            echo "Release tag must look like v1.3.1" >&2
             exit 1
           fi
           VERSION="${TAG_NAME#v}"
