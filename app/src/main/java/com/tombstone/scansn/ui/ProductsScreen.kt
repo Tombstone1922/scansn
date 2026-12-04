@@ -209,7 +209,11 @@ private fun ProductCard(
                 IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Удалить товар") }
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AssistChip(onClick = { onEdit(product.id) }, label = { Text(product.status.title) })
                 AssistChip(onClick = { onEdit(product.id) }, label = { Text("SN ${product.sn}") })
                 if (product.imei.isNotBlank()) {
                     AssistChip(onClick = { onEdit(product.id) }, label = { Text("IMEI ${product.imei}") })
@@ -221,6 +225,15 @@ private fun ProductCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (product.location.isNotBlank()) {
+                Text(
+                    "Место: ${product.location}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
