@@ -10,9 +10,12 @@ import com.tombstone.scansn.data.DeviceInfoResult
 import com.tombstone.scansn.data.ProductCategory
 import com.tombstone.scansn.data.ProductEntity
 import com.tombstone.scansn.data.ProductRepository
+import com.tombstone.scansn.data.ProductStatus
+import com.tombstone.scansn.data.ProductStatusHistoryEntity
 import com.tombstone.scansn.export.TableExport
 import com.tombstone.scansn.scanner.BarcodeSelector
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +33,9 @@ class ScanSNViewModel(private val repository: ProductRepository, private val dev
 
     private val _draft = MutableStateFlow(ProductEntity())
     val draft: StateFlow<ProductEntity> = _draft.asStateFlow()
+    private val _statusHistory = MutableStateFlow<List<ProductStatusHistoryEntity>>(emptyList())
+    val statusHistory: StateFlow<List<ProductStatusHistoryEntity>> = _statusHistory.asStateFlow()
+    private var historyJob: Job? = null
     private val _formError = MutableStateFlow<String?>(null)
     val formError: StateFlow<String?> = _formError.asStateFlow()
     private val _deviceInfo = MutableStateFlow<DeviceInfoResult?>(null)
@@ -67,6 +73,8 @@ class ScanSNViewModel(private val repository: ProductRepository, private val dev
     }
 
     fun newProduct() {
+        historyJob?.cancel()
+        _statusHistory.value = emptyList()
         _draft.value = ProductEntity()
         _formError.value = null
     }
@@ -75,11 +83,28 @@ class ScanSNViewModel(private val repository: ProductRepository, private val dev
         val product = products.value.firstOrNull { it.id == id } ?: return
         _draft.value = product
         _formError.value = null
+        historyJob?.cancel()
+        historyJob = viewModelScope.launch {
+            repository.history(id).collect { _statusHistory.value = it }
+        }
     }
 
     fun updateDraft(change: (ProductEntity) -> ProductEntity) {
         _draft.value = change(_draft.value)
         _formError.value = null
+    }
+
+    fun setDraftStatus(status: ProductStatus) {
+        updateDraft { current ->
+            current.copy(
+                status = status,
+                soldAt = if (status == ProductStatus.SOLD && current.soldAt == null) {
+                    System.currentTimeMillis()
+                } else {
+                    current.soldAt
+                },
+            )
+        }
     }
 
     fun applyScan(target: ScanTarget, rawValue: String) {
@@ -162,6 +187,7 @@ class ScanSNViewModel(private val repository: ProductRepository, private val dev
         product.imei.isNotBlank() && !BarcodeSelector.isValidImei(product.imei) ->
             "IMEI должен содержать 15 цифр и корректную контрольную цифру"
         product.orderNumber.isBlank() -> "Отсканируйте или введите номер заказа"
+        product.status == ProductStatus.SOLD && product.soldAt == null -> "Укажите дату продажи"
         product.price.isNotBlank() && !product.price.matches(Regex("\\d+([.,]\\d{1,2})?")) ->
             "Цена должна быть числом, например 16934 или 16934,50"
         else -> null
@@ -179,6 +205,7 @@ class ScanSNViewModel(private val repository: ProductRepository, private val dev
         imei = if (category == ProductCategory.PC_COMPONENT) "" else imei.trim(),
         orderNumber = orderNumber.trim(),
         notes = notes.trim(),
+        location = location.trim(),
     )
 
     class Factory(private val repository: ProductRepository, private val deviceInfoRepository: DeviceInfoRepository) : ViewModelProvider.Factory {

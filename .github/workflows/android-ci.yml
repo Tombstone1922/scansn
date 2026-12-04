@@ -38,3 +38,39 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload Room schemas
+        uses: actions/upload-artifact@v4
+        with:
+          name: Room-schemas
+          path: app/schemas
+          if-no-files-found: error
+          retention-days: 14
+
+  migration-tests:
+    name: Room migration tests (API ${{ matrix.api-level }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [26, 34]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Run migration and history tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: chmod +x gradlew && ./gradlew :app:connectedDebugAndroidTest --stacktrace

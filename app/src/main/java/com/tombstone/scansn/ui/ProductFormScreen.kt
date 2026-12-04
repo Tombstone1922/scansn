@@ -46,6 +46,13 @@ import androidx.compose.ui.unit.dp
 import com.tombstone.scansn.data.Catalog
 import com.tombstone.scansn.data.ProductCategory
 import com.tombstone.scansn.data.ProductEntity
+import com.tombstone.scansn.data.ProductStatus
+import com.tombstone.scansn.data.ProductStatusHistoryEntity
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val statusDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +64,7 @@ fun ProductFormScreen(
     onDeviceInfo: () -> Unit,
 ) {
     val draft by viewModel.draft.collectAsState()
+    val statusHistory by viewModel.statusHistory.collectAsState()
     val error by viewModel.formError.collectAsState()
     val saving by viewModel.saving.collectAsState()
 
@@ -94,6 +102,18 @@ fun ProductFormScreen(
                         selected = draft.category == category,
                         onClick = { viewModel.updateDraft { it.copy(category = category) } },
                         label = { Text(category.title) },
+                    )
+                }
+            }
+
+            if (draft.id != 0L) {
+                SectionTitle("Учёт")
+                StatusField(status = draft.status, onStatusChange = viewModel::setDraftStatus)
+                if (draft.status == ProductStatus.SOLD && draft.soldAt != null) {
+                    Text(
+                        "Дата продажи: ${formatStatusDate(draft.soldAt!!)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
                     )
                 }
             }
@@ -150,12 +170,18 @@ fun ProductFormScreen(
                 label = { Text("Аккаунт") },
                 singleLine = true,
             )
+            SuggestionField(
+                value = draft.location,
+                label = "Место хранения",
+                suggestions = products.map { it.location }.filter { it.isNotBlank() }.distinct().sorted(),
+                onValueChange = { value -> viewModel.updateDraft { it.copy(location = value) } },
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = draft.price,
                     onValueChange = { value -> viewModel.updateDraft { it.copy(price = value) } },
                     modifier = Modifier.weight(1f),
-                    label = { Text("Цена, ₽") },
+                    label = { Text("Закупка, ₽") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                 )
@@ -206,6 +232,20 @@ fun ProductFormScreen(
                 label = { Text("Комментарий") },
                 minLines = 2,
             )
+
+            if (draft.id != 0L) {
+                SectionTitle("История статусов")
+                if (statusHistory.isEmpty()) {
+                    Text(
+                        "Записи истории отсутствуют",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                } else {
+                    statusHistory.forEach { entry -> StatusHistoryCard(entry) }
+                }
+            }
+
             error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
@@ -218,6 +258,62 @@ fun ProductFormScreen(
 private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StatusField(status: ProductStatus, onStatusChange: (ProductStatus) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = status.title,
+            onValueChange = {},
+            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            readOnly = true,
+            label = { Text("Статус") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            singleLine = true,
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ProductStatus.entries.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(item.title) },
+                    onClick = {
+                        onStatusChange(item)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusHistoryCard(entry: ProductStatusHistoryEntity) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (entry.fromStatus == null) {
+                    "Начальный статус: ${entry.toStatus.title}"
+                } else {
+                    "${entry.fromStatus.title} → ${entry.toStatus.title}"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                formatStatusDate(entry.changedAt),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            if (entry.note.isNotBlank()) {
+                Text(entry.note, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+private fun formatStatusDate(timestamp: Long): String =
+    statusDateFormatter.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(timestamp))
 
 @Composable
 private fun ScanField(
